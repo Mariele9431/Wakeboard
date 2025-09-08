@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prenotazioni Mobile</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Migliora l'aspetto dei bottoni su mobile */
+    button { 
+      min-height: 50px; 
+      font-size: 0.9rem; 
+    }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-2">
+  <div class="w-full mx-auto">
+    <h1 class="text-2xl font-bold text-center mb-2">Gestione Prenotazioni</h1>
+
+    <!-- Menu Pagine/Giorni -->
+    <div class="flex items-center gap-2 mb-2 overflow-x-auto">
+      <div id="pagesMenu" class="flex gap-2"></div>
+      <button id="addPageBtn" class="bg-green-500 text-white px-3 py-1 rounded-2xl shadow-lg flex-shrink-0">+</button>
+    </div>
+
+    <!-- Slot -->
+    <div id="slots" class="grid grid-cols-4 gap-1 mb-2"></div>
+
+    <button onclick="generateText()" 
+      class="w-full bg-blue-500 text-white rounded-2xl py-3 text-lg shadow-lg mb-2">
+      Genera disponibilità
+    </button>
+
+    <div id="output" class="p-2 bg-white rounded-2xl shadow-md text-gray-700"></div>
+  </div>
+
+  <script>
+    const slotMinutes = 15;
+    const startHour = 9;
+    const endHour = 21;
+    const textStartHour = 14;
+    const textEndHour = 19;
+    const slotsContainer = document.getElementById("slots");
+    const pagesMenu = document.getElementById("pagesMenu");
+    const output = document.getElementById("output");
+    const addPageBtn = document.getElementById("addPageBtn");
+
+    let pages = {};
+    let currentPage = null;
+
+    // Carica dati da localStorage
+    function loadPages() {
+      const saved = localStorage.getItem('prenotazioni_pages');
+      if (saved) {
+        pages = JSON.parse(saved);
+        currentPage = Object.keys(pages)[0];
+      } else {
+        pages = {"Lunedì": generateDaySlots()};
+        currentPage = "Lunedì";
+      }
+    }
+
+    function savePages() {
+      localStorage.setItem('prenotazioni_pages', JSON.stringify(pages));
+    }
+
+    function generateDaySlots() {
+      let daySlots = [];
+      let current = new Date();
+      current.setHours(startHour, 0, 0, 0);
+      let end = new Date();
+      end.setHours(endHour, 0, 0, 0);
+      while (current < end) {
+        let startTime = formatTime(current);
+        current.setMinutes(current.getMinutes() + slotMinutes);
+        let endTime = formatTime(current);
+        daySlots.push({ start: startTime, end: endTime, occupied: false, name: "" });
+      }
+      return daySlots;
+    }
+
+    function renderPagesMenu() {
+      pagesMenu.innerHTML = '';
+      Object.keys(pages).forEach(page => {
+        const div = document.createElement('div');
+        div.className = 'flex items-center gap-1';
+        const btn = document.createElement('button');
+        btn.innerText = page;
+        btn.className = `px-3 py-1 rounded-2xl ${page === currentPage ? 'bg-blue-500 text-white' : 'bg-white text-gray-700 border border-gray-300'}`;
+        btn.onclick = () => { currentPage = page; renderSlots(); renderPagesMenu(); };
+
+        // Bottone elimina
+        const delBtn = document.createElement('button');
+        delBtn.innerText = '×';
+        delBtn.className = 'text-red-500 font-bold';
+        delBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (confirm(`Vuoi eliminare la pagina ${page}?`)) {
+            delete pages[page];
+            if (currentPage === page) currentPage = Object.keys(pages)[0] || null;
+            savePages();
+            renderPagesMenu();
+            renderSlots();
+          }
+        };
+
+        // Rinomina con doppio tap/click
+        btn.ondblclick = () => {
+          let newName = prompt('Inserisci il nuovo nome:', page);
+          if (newName && newName.trim() !== '') {
+            pages[newName] = pages[page];
+            delete pages[page];
+            if (currentPage === page) currentPage = newName;
+            savePages();
+            renderPagesMenu();
+            renderSlots();
+          }
+        };
+
+        div.appendChild(btn);
+        div.appendChild(delBtn);
+        pagesMenu.appendChild(div);
+      });
+    }
+
+    addPageBtn.onclick = () => {
+      let name = prompt('Inserisci il nome della nuova pagina:');
+      if (name && name.trim() !== '' && !pages[name]) {
+        pages[name] = generateDaySlots();
+        currentPage = name;
+        savePages();
+        renderPagesMenu();
+        renderSlots();
+      }
+    };
+
+    function renderSlots() {
+      slotsContainer.innerHTML = '';
+      if (!currentPage) return;
+      let slots = pages[currentPage];
+      slots.forEach((slot, index) => {
+        let btn = document.createElement('button');
+        btn.className = `rounded-2xl p-2 text-center shadow-md border transition ${slot.occupied ? 'bg-green-500 text-white' : 'bg-white text-gray-700 border border-gray-300'}`;
+        btn.innerHTML = `${slot.start}<br>${slot.end}` + (slot.name ? `<br><small>${slot.name}</small>` : '');
+        btn.onclick = () => toggleSlot(index);
+        slotsContainer.appendChild(btn);
+      });
+    }
+
+    function toggleSlot(index) {
+      let slot = pages[currentPage][index];
+      if (!slot.occupied) {
+        let name = prompt(`Inserisci il nome per lo slot ${slot.start} - ${slot.end}`);
+        if (name && name.trim() !== '') {
+          slot.occupied = true;
+          slot.name = name.trim();
+        }
+      } else {
+        if (confirm(`Vuoi liberare lo slot ${slot.start} - ${slot.end}?`)) {
+          slot.occupied = false;
+          slot.name = '';
+        }
+      }
+      savePages();
+      renderSlots();
+    }
+
+    function generateText() {
+      if (!currentPage) return;
+      let slots = pages[currentPage];
+      let freeRanges = [];
+      let currentRange = null;
+      slots.forEach(slot => {
+        let hour = parseInt(slot.start.split(':')[0]);
+        if (!slot.occupied && hour >= textStartHour && hour < textEndHour) {
+          if (!currentRange) currentRange = { start: slot.start, end: slot.end };
+          else currentRange.end = slot.end;
+        } else if (currentRange) {
+          freeRanges.push(currentRange);
+          currentRange = null;
+        }
+      });
+      if (currentRange) freeRanges.push(currentRange);
+      if (freeRanges.length === 0) {
+        output.innerText = `Non ho più disponibilità oggi (${currentPage}).`;
+        return;
+      }
+      let text = `Ho ancora disponibilità ${currentPage}: `;
+      text += freeRanges.map(r => `dalle ${r.start} alle ${r.end}`).join(' e ');
+      text += '.';
+      output.innerText = text;
+    }
+
+    function formatTime(date) {
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+
+    loadPages();
+    renderPagesMenu();
+    renderSlots();
+  </script>
+</body>
+</html>
